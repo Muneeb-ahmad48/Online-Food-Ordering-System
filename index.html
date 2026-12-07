@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickBite — Online Food Ordering System</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <h1>Fresh meals, ordered in seconds</h1>
+        <p>Browse our curated menu, customize your cart, place your order, and follow every step from kitchen to doorstep.</p>
+      </div>
+      <a href="orders.html" class="btn btn-secondary">View Order Status</a>
+    </section>
+
+    <div class="main-grid">
+      <section aria-labelledby="menu-heading">
+        <div class="toolbar">
+          <h2 id="menu-heading" class="visually-hidden">Food Menu</h2>
+          <div class="category-pills" id="category-pills" role="group" aria-label="Filter by category"></div>
+          <label class="visually-hidden" for="menu-search">Search food items</label>
+          <input
+            id="menu-search"
+            class="search-input"
+            type="search"
+            placeholder="Search burgers, pizza, bowls..."
+            enterkeyhint="search"
+          >
+        </div>
+        <div class="menu-grid" id="menu-grid"></div>
+      </section>
+
+      <aside class="cart-panel" aria-labelledby="cart-heading">
+        <h2 id="cart-heading">
+          <span>Your Cart</span>
+          <span class="tag" id="cart-badge">0 items</span>
+        </h2>
+
+        <div id="cart-feedback" aria-live="polite"></div>
+
+        <ul class="cart-list" id="cart-list"></ul>
+
+        <div id="cart-empty" style="color: var(--muted); font-size: 0.92rem; margin-bottom: 1rem;">
+          Your cart is empty. Add items from the menu to get started.
+        </div>
+
+        <form id="checkout-form" hidden>
+          <div class="summary-row">
+            <span>Subtotal</span>
+            <span id="subtotal-val">$0.00</span>
+          </div>
+          <div class="summary-row">
+            <span>Delivery fee</span>
+            <span>$2.50</span>
+          </div>
+          <div class="summary-row summary-total">
+            <span>Total</span>
+            <span id="total-val">$0.00</span>
+          </div>
+
+          <div class="field" style="margin-top: 1rem;">
+            <label for="delivery-address">Delivery address</label>
+            <span id="address-hint" class="hint">Street, apartment, and city</span>
+            <input
+              type="text"
+              id="delivery-address"
+              name="delivery-address"
+              autocomplete="street-address"
+              required
+              aria-describedby="address-hint"
+              data-error="address-error"
+              enterkeyhint="done"
+            >
+            <div id="address-error" class="error-msg">
+              <span role="img" aria-label="Error">❌</span> Please enter a delivery address before placing your order.
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Place Order</button>
+        </form>
+      </aside>
+    </div>
+  </main>
+
+  <script src="js/store.js"></script>
+  <script>
+    FoodStore.ensureSeedUsers();
+    renderHeaderNav("menu");
+    FormEnhancer.init(document);
+
+    let activeCategory = "All";
+    let searchQuery = "";
+
+    const categories = ["All", ...new Set(FoodStore.MENU_ITEMS.map((m) => m.category))];
+    const pillsEl = document.getElementById("category-pills");
+    const menuGridEl = document.getElementById("menu-grid");
+    const searchEl = document.getElementById("menu-search");
+    const cartListEl = document.getElementById("cart-list");
+    const cartEmptyEl = document.getElementById("cart-empty");
+    const checkoutFormEl = document.getElementById("checkout-form");
+    const cartBadgeEl = document.getElementById("cart-badge");
+    const cartFeedbackEl = document.getElementById("cart-feedback");
+
+    function renderCategories() {
+      pillsEl.innerHTML = categories
+        .map(
+          (cat) => `
+          <button type="button" class="pill-btn" data-cat="${cat}" aria-pressed="${cat === activeCategory}">
+            ${cat}
+          </button>`
+        )
+        .join("");
+
+      pillsEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeCategory = btn.dataset.cat;
+          renderCategories();
+          renderMenu();
+        });
+      });
+    }
+
+    function renderMenu() {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = FoodStore.MENU_ITEMS.filter((item) => {
+        const matchesCat = activeCategory === "All" || item.category === activeCategory;
+        const matchesQuery =
+          !q ||
+          item.name.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q);
+        return matchesCat && matchesQuery;
+      });
+
+      if (!filtered.length) {
+        menuGridEl.innerHTML = `<p style="color: var(--muted);">No food items match "${escapeHtml(searchQuery)}".</p>`;
+        return;
+      }
+
+      menuGridEl.innerHTML = filtered
+        .map(
+          (item) => `
+          <article class="card">
+            <div class="food-thumb" aria-hidden="true">${item.emoji}</div>
+            <div class="food-meta">
+              <h3 class="food-title">${escapeHtml(item.name)}</h3>
+              <span class="food-price">$${item.price.toFixed(2)}</span>
+            </div>
+            <span class="tag">${escapeHtml(item.category)}</span>
+            <p class="food-desc">${escapeHtml(item.description)}</p>
+            <button type="button" class="btn btn-primary btn-block" data-add="${item.id}">
+              Add to Cart
+            </button>
+          </article>`
+        )
+        .join("");
+
+      menuGridEl.querySelectorAll("[data-add]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          FoodStore.addToCart(btn.dataset.add);
+          renderCart();
+          renderHeaderNav("menu");
+        });
+      });
+    }
+
+    function renderCart() {
+      const cart = FoodStore.getCart();
+      const totalItems = cart.reduce((sum, item) => sum + item.qty, 0);
+      cartBadgeEl.textContent = `${totalItems} ${totalItems === 1 ? "item" : "items"}`;
+
+      if (!cart.length) {
+        cartListEl.innerHTML = "";
+        cartEmptyEl.hidden = false;
+        checkoutFormEl.hidden = true;
+        return;
+      }
+
+      cartEmptyEl.hidden = true;
+      checkoutFormEl.hidden = false;
+
+      cartListEl.innerHTML = cart
+        .map(
+          (item) => `
+          <li class="cart-item">
+            <div>
+              <strong>${escapeHtml(item.name)}</strong><br>
+              <small style="color: var(--muted);">$${item.price.toFixed(2)} each</small>
+            </div>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" aria-label="Decrease quantity of ${escapeHtml(item.name)}" data-qty="${item.id}" data-delta="-1">−</button>
+              <span aria-live="polite">${item.qty}</span>
+              <button type="button" class="qty-btn" aria-label="Increase quantity of ${escapeHtml(item.name)}" data-qty="${item.id}" data-delta="1">+</button>
+            </div>
+          </li>`
+        )
+        .join("");
+
+      const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      document.getElementById("subtotal-val").textContent = `$${subtotal.toFixed(2)}`;
+      document.getElementById("total-val").textContent = `$${(subtotal + 2.5).toFixed(2)}`;
+
+      cartListEl.querySelectorAll("[data-qty]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          FoodStore.updateCartQty(btn.dataset.qty, Number(btn.dataset.delta));
+          renderCart();
+          renderHeaderNav("menu");
+        });
+      });
+    }
+
+    searchEl.addEventListener("input", () => {
+      searchQuery = searchEl.value;
+      renderMenu();
+    });
+
+    checkoutFormEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!checkoutFormEl.checkValidity()) {
+        checkoutFormEl.querySelector(":invalid")?.focus();
+        return;
+      }
+      const address = document.getElementById("delivery-address").value;
+      const result = FoodStore.placeOrder(address);
+      if (!result.ok) {
+        cartFeedbackEl.innerHTML = `<div class="alert alert-error">${escapeHtml(result.error)}</div>`;
+        return;
+      }
+      checkoutFormEl.reset();
+      renderCart();
+      renderHeaderNav("menu");
+      cartFeedbackEl.innerHTML = `
+        <div class="alert alert-success">
+          Order <strong>${escapeHtml(result.order.id)}</strong> placed!
+          <a href="orders.html">Track your order</a>
+        </div>`;
+    });
+
+    renderCategories();
+    renderMenu();
+    renderCart();
+  </script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order Tracking — QuickBite</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="site-header" class="site-header"></header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <h1>Track Your Orders</h1>
+        <p>Follow every order from confirmation through preparation, delivery, and arrival at your doorstep.</p>
+      </div>
+      <a href="index.html" class="btn btn-primary">Back to Menu</a>
+    </section>
+
+    <section aria-labelledby="orders-heading">
+      <h2 id="orders-heading" class="visually-hidden">Recent Orders</h2>
+      <div id="orders-container" class="orders-list"></div>
+    </section>
+  </main>
+
+  <script src="js/store.js"></script>
+  <script>
+    FoodStore.ensureSeedUsers();
+    renderHeaderNav("orders");
+
+    const ordersContainer = document.getElementById("orders-container");
+
+    function renderOrders() {
+      const orders = FoodStore.getOrders();
+      if (!orders.length) {
+        ordersContainer.innerHTML = `
+          <article class="card">
+            <h3 style="margin: 0;">No orders placed yet</h3>
+            <p class="food-desc">Browse our menu and place your first order to track live delivery progress here.</p>
+            <div>
+              <a href="index.html" class="btn btn-primary">Order Food Now</a>
+            </div>
+          </article>`;
+        return;
+      }
+
+      ordersContainer.innerHTML = orders
+        .map((order) => {
+          const itemsSummary = order.items
+            .map((item) => `${escapeHtml(item.name)} × ${item.qty}`)
+            .join(", ");
+
+          const stepsHtml = FoodStore.ORDER_STATUSES.map((stepName, idx) => {
+            let cls = "step";
+            if (idx < order.statusIndex) cls += " done";
+            else if (idx === order.statusIndex) cls += " active";
+            return `<div class="${cls}">${escapeHtml(stepName)}</div>`;
+          }).join("");
+
+          const isDelivered = order.statusIndex >= FoodStore.ORDER_STATUSES.length - 1;
+
+          return `
+            <article class="card">
+              <div class="food-meta">
+                <div>
+                  <h3 class="food-title" style="margin-bottom: 0.2rem;">Order ${escapeHtml(order.id)}</h3>
+                  <small style="color: var(--muted);">Placed ${escapeHtml(order.createdAt)} • ${escapeHtml(order.customerName)}</small>
+                </div>
+                <span class="food-price">$${order.total.toFixed(2)}</span>
+              </div>
+              <p class="food-desc"><strong>Items:</strong> ${itemsSummary}</p>
+              <p class="food-desc"><strong>Delivery Address:</strong> ${escapeHtml(order.address)}</p>
+              <div class="stepper" role="list" aria-label="Order progress">
+                ${stepsHtml}
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                <span class="tag">Current Status: ${escapeHtml(order.status)}</span>
+                ${
+                  isDelivered
+                    ? `<span style="color: var(--success); font-weight: 600;">Delivered</span>`
+                    : `<button type="button" class="btn btn-secondary btn-sm" data-advance="${escapeHtml(order.id)}">Advance Status</button>`
+                }
+              </div>
+            </article>`;
+        })
+        .join("");
+
+      ordersContainer.querySelectorAll("[data-advance]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          FoodStore.advanceOrderStatus(btn.dataset.advance);
+          renderOrders();
+        });
+      });
+    }
+
+    renderOrders();
+  </script>
+</body>
+</html>
